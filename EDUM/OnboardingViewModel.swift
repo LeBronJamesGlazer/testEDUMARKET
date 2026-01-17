@@ -1,8 +1,10 @@
+import Combine
 import SwiftUI
 
 enum OnboardingStep {
     case login
     case classSelection
+    case difficultySelection
     case levelCheck
     case done
 }
@@ -16,6 +18,7 @@ final class OnboardingViewModel: ObservableObject {
     @Published var password: String = ""
     @Published var isLoggingIn: Bool = false
     @Published var loginError: String? = nil
+    @Published var isSignUp: Bool = true // Toggle between Sign Up and Login
     
     // Class selection
     @Published var availableClasses: [String] = [
@@ -24,8 +27,18 @@ final class OnboardingViewModel: ObservableObject {
     ]
     @Published var selectedClasses: Set<String> = []
     
-    // Level check (placeholder)
-    @Published var quizAnswer: String = ""
+    // Level check
+    @Published var selectedDifficulty: String = "Beginner"
+    @Published var generatedQuestions: [Question] = []
+    @Published var currentQuestionIndex: Int = 0
+    @Published var userScore: Int = 0
+    @Published var isLoadingTest: Bool = false
+    @Published var testError: String? = nil
+    
+    // Backend Connection
+    @Published var currentUser: User? = nil
+    private let geminiService = GeminiService()
+    private let backend = BackendService.shared
     
     var isLoginValid: Bool {
         !emailOrPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -37,12 +50,34 @@ final class OnboardingViewModel: ObservableObject {
         isLoggingIn = true
         loginError = nil
         
-        // Simulate network call
-        try? await Task.sleep(nanoseconds: 800_000_000)
-        isLoggingIn = false
+        let trimmedEmail = emailOrPhone.trimmingCharacters(in: .whitespacesAndNewlines)
         
-        // TODO: Replace with real authentication.
-        step = .classSelection
+        do {
+            let response: LoginResponse
+            if isSignUp {
+                response = try await backend.registerUser(
+                    email: trimmedEmail, 
+                    fullName: trimmedEmail.components(separatedBy: "@").first ?? "Student", 
+                    password: password
+                )
+            } else {
+                response = try await backend.loginUser(
+                    email: trimmedEmail,
+                    password: password
+                )
+            }
+            currentUser = response.user
+            
+            if response.has_assessment {
+                step = .done
+            } else {
+                step = .classSelection
+            }
+        } catch {
+            loginError = "Error: \(error.localizedDescription)"
+        }
+        
+        isLoggingIn = false
     }
     
     func toggleClass(_ name: String) {
@@ -55,11 +90,66 @@ final class OnboardingViewModel: ObservableObject {
     
     func proceedFromClassSelection() {
         guard !selectedClasses.isEmpty else { return }
-        step = .levelCheck
+        step = .difficultySelection
     }
     
-    func submitQuiz() {
-        // TODO: Handle quiz submission logic
+    func proceedFromDifficultySelection(level: String) {
+        selectedDifficulty = level
+        step = .levelCheck
+        Task {
+            await fetchEntranceTest()
+        }
+    }
+    
+    func fetchEntranceTest() async {
+        isLoadingTest = true
+        testError = nil
+        generatedQuestions = []
+        currentQuestionIndex = 0
+        userScore = 0
+        
+        do {
+            generatedQuestions = try await geminiService.generateEntranceTest(for: Array(selectedClasses), difficulty: selectedDifficulty)
+        } catch {
+            print("Error fetching entrance test: \(error)")
+            // Show the actual error description for debugging
+            testError = "Error: \(error.localizedDescription)"
+        }
+        
+        isLoadingTest = false
+    }
+    
+    func submitAnswer(_ index: Int) {
+        let question = generatedQuestions[currentQuestionIndex]
+        if index == question.correctAnswerIndex {
+            userScore += 1
+        }
+        
+        if currentQuestionIndex < generatedQuestions.count - 1 {
+            currentQuestionIndex += 1
+        } else {
+            completeTest()
+        }
+    }
+    
+    func completeTest() {
+        step = .done
+        
+        // Save result to Postgres
+        if let userId = currentUser?.id {
+            Task {
+                try? await backend.saveAssessment(
+                    userId: userId, 
+                    score: userScore, 
+                    total: generatedQuestions.count, 
+                    difficulty: selectedDifficulty
+                )
+            }
+        }
+    }
+    
+    func skipTest() {
         step = .done
     }
 }
+
