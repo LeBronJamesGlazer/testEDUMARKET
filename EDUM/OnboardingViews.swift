@@ -14,6 +14,9 @@ struct OnboardingContainerView: View {
                 case .login:
                     LoginView(model: model)
                         .transition(.move(edge: .leading))
+                case .demographics:
+                    DemographicsView(model: model)
+                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
                 case .classSelection:
                     ClassSelectionView(model: model)
                         .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
@@ -123,6 +126,74 @@ struct LoginView: View {
             .padding(.horizontal)
             
             Spacer()
+        }
+        .padding()
+    }
+}
+
+// MARK: - Demographics View
+struct DemographicsView: View {
+    @ObservedObject var model: OnboardingViewModel
+    let grades = (1...12).map { "\($0)" } + ["University", "Other"]
+    
+    var body: some View {
+        VStack(spacing: 24) {
+            Spacer()
+            
+            Text("Tell us about you")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+            
+            Text("This helps us personalize your learning experience.")
+                .foregroundStyle(.secondary)
+            
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Age")
+                    .font(.headline)
+                TextField("Your Age", text: $model.age)
+                    .keyboardType(.numberPad)
+                    .padding()
+                    .background(Color(UIColor.secondarySystemGroupedBackground))
+                    .cornerRadius(12)
+                
+                Text("Grade / Status")
+                    .font(.headline)
+                
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(grades, id: \.self) { grade in
+                            Button {
+                                model.grade = grade
+                            } label: {
+                                Text(grade)
+                                    .fontWeight(.medium)
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                    .background(model.grade == grade ? Color.accentColor : Color(UIColor.secondarySystemGroupedBackground))
+                                    .foregroundStyle(model.grade == grade ? .white : .primary)
+                                    .cornerRadius(10)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding()
+            
+            Spacer()
+            
+            Button {
+                Task { await model.submitDemographics() }
+            } label: {
+                Text("Continue")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(!model.age.isEmpty && !model.grade.isEmpty ? Color.accentColor : Color.gray.opacity(0.3))
+                    .foregroundStyle(.white)
+                    .cornerRadius(14)
+            }
+            .disabled(model.age.isEmpty || model.grade.isEmpty)
+            .padding()
         }
         .padding()
     }
@@ -376,6 +447,8 @@ private struct QuizView: View {
                 .font(.title3)
                 .fontWeight(.semibold)
                 .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 8)
             
             // Options
             VStack(spacing: 12) {
@@ -388,6 +461,8 @@ private struct QuizView: View {
                         HStack {
                             Text(question.options[index])
                                 .font(.body)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption)

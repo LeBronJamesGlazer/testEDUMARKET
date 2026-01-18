@@ -8,7 +8,9 @@ struct ProviderDetailView: View {
     @State private var provider: Provider?
     @State private var metadata: ProviderMetadata?
     @State private var courses: [Course] = []
+    @State private var reviews: [Review] = []
     @State private var isLoading = true
+    @State private var showReviewSheet = false
     
     // Map state
     @State private var region = MKCoordinateRegion(
@@ -109,10 +111,61 @@ struct ProviderDetailView: View {
                         .frame(height: 200)
                         .cornerRadius(12)
                         
+                        Button {
+                            let url = URL(string: "http://maps.apple.com/?daddr=\(region.center.latitude),\(region.center.longitude)")!
+                            UIApplication.shared.open(url)
+                        } label: {
+                            HStack {
+                                Image(systemName: "map.fill")
+                                Text("Open in Maps")
+                            }
+                            .font(.subheadline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Color.blue.opacity(0.1))
+                            .cornerRadius(8)
+                        }
+                        
                         if let city = provider.location_city {
                             Text(city)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
+                        }
+                        
+                        Divider()
+                        
+                        // Review Section Header
+                        HStack {
+                            Text("Reviews")
+                                .font(.headline)
+                            Spacer()
+                            Button("Write Review") {
+                                showReviewSheet = true
+                            }
+                            .font(.caption)
+                        }
+                        
+                        if reviews.isEmpty {
+                            Text("No reviews yet.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 8)
+                        } else {
+                            ForEach(reviews, id: \.id) { review in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        ForEach(0..<5) { i in
+                                            Image(systemName: i < review.rating ? "star.fill" : "star")
+                                                .font(.caption)
+                                                .foregroundStyle(.yellow)
+                                        }
+                                    }
+                                    Text(review.comment)
+                                        .font(.subheadline)
+                                    Divider()
+                                }
+                                .padding(.vertical, 4)
+                            }
                         }
                         
                         Divider()
@@ -132,6 +185,11 @@ struct ProviderDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showReviewSheet) {
+            ReviewSheet(providerId: providerId, userId: currentUserId, onReviewSubmitted: {
+                Task { await loadData() }
+            })
+        }
         .onAppear {
             Task {
                 await loadData()
@@ -152,14 +210,23 @@ struct ProviderDetailView: View {
             self.metadata = fetchedMeta
             self.courses = allCourses.filter { $0.provider_id == providerId }
             
-            // Geocode location (Simple fake for prototype)
-            // In a real app, use CLGeocoder. Here we just shift the map slightly to simulate "finding" it.
-            if let city = fetchedProvider.location_city {
-                // Mock coords for "New York", "San Francisco"
+            // Fetch reviews for the first course found (Prototype limitation)
+            if let firstCourse = self.courses.first {
+                self.reviews = try await BackendService.shared.fetchReviews(courseId: firstCourse.id)
+            }
+            
+            // Geocode location
+            if let lat = fetchedProvider.latitude, let lon = fetchedProvider.longitude {
+                region.center = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+                region.span = MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01) // Zoom in closer
+            } else if let city = fetchedProvider.location_city {
+                // Fallback Mock coords
                 if city == "New York" {
                     region.center = CLLocationCoordinate2D(latitude: 40.7128, longitude: -74.0060)
                 } else if city == "San Francisco" {
                     region.center = CLLocationCoordinate2D(latitude: 37.7749, longitude: -122.4194)
+                } else if city == "Astana" {
+                    region.center = CLLocationCoordinate2D(latitude: 51.1694, longitude: 71.4491)
                 }
             }
             

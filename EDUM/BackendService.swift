@@ -6,7 +6,8 @@ struct User: Codable {
     let id: Int?
     let email: String
     let full_name: String
-    let password_hash: String
+    let age: Int?
+    let grade: String?
     let role: String?
 }
 
@@ -21,7 +22,9 @@ struct Provider: Codable, Identifiable {
     let bio_short: String
     let location_city: String?
     let rating: Double
-    let name: String? // Added to show names in lists
+    let name: String?
+    let latitude: Double?
+    let longitude: Double?
 }
 
 struct Course: Codable, Identifiable {
@@ -39,6 +42,12 @@ struct EnrollmentResponse: Codable {
     let enrollment_id: Int
 }
 
+struct StudentCourse: Codable, Identifiable {
+    var id: Int { enrollment_id }
+    let enrollment_id: Int
+    let course: Course
+}
+
 struct ProviderMetadata: Codable {
     let provider_id: Int
     let full_bio: String
@@ -46,6 +55,15 @@ struct ProviderMetadata: Codable {
     let photos_urls: [String]
     let social_links: [String: String]
     let teaching_style_tags: [String]
+}
+
+struct Review: Codable, Identifiable {
+    var id: String { String(timestamp) }
+    let course_id: Int
+    let student_id: Int
+    let rating: Int
+    let comment: String
+    let timestamp: Double
 }
 
 enum BackendError: Error, LocalizedError {
@@ -71,9 +89,16 @@ class BackendService {
     
     // --- Auth ---
     
-    func registerUser(email: String, fullName: String, password: String) async throws -> LoginResponse {
+    func registerUser(email: String, fullName: String, password: String, age: Int?, grade: String?) async throws -> LoginResponse {
         guard let url = URL(string: "\(baseURL)/users/") else { throw BackendError.invalidURL }
-        let body: [String: Any] = ["email": email, "full_name": fullName, "password_hash": password]
+        var body: [String: Any] = [
+            "email": email,
+            "full_name": fullName,
+            "password_hash": password
+        ]
+        if let age = age { body["age"] = age }
+        if let grade = grade { body["grade"] = grade }
+        
         return try await performRequest(url: url, method: "POST", body: body)
     }
     
@@ -81,6 +106,15 @@ class BackendService {
         guard let url = URL(string: "\(baseURL)/login/") else { throw BackendError.invalidURL }
         let body: [String: Any] = ["email": email, "password": password]
         return try await performRequest(url: url, method: "POST", body: body)
+    }
+    
+    func updateUser(id: Int, age: Int?, grade: String?) async throws -> User {
+        guard let url = URL(string: "\(baseURL)/users/\(id)") else { throw BackendError.invalidURL }
+        var body: [String: Any] = [:]
+        if let age = age { body["age"] = age }
+        if let grade = grade { body["grade"] = grade }
+        
+        return try await performRequest(url: url, method: "PATCH", body: body)
     }
     
     func saveAssessment(userId: Int, score: Int, total: Int, difficulty: String) async throws {
@@ -122,6 +156,34 @@ class BackendService {
         guard let url = URL(string: "\(baseURL)/enroll/") else { throw BackendError.invalidURL }
         let body: [String: Any] = ["student_id": studentId, "course_id": courseId]
         return try await performRequest(url: url, method: "POST", body: body)
+    }
+    
+    func fetchMyCourses(userId: Int) async throws -> [StudentCourse] {
+        guard let url = URL(string: "\(baseURL)/users/\(userId)/enrollments") else { throw BackendError.invalidURL }
+        return try await performRequest(url: url, method: "GET")
+    }
+    
+    func dropCourse(enrollmentId: Int) async throws {
+        guard let url = URL(string: "\(baseURL)/drop-course/\(enrollmentId)") else { throw BackendError.invalidURL }
+        let _: String? = try await performRequest(url: url, method: "POST", allowEmptyResponse: true) // Expecting JSON "status" but void is fine
+    }
+    
+    // --- Reviews ---
+    
+    func fetchReviews(courseId: Int) async throws -> [Review] {
+        guard let url = URL(string: "\(baseURL)/reviews/\(courseId)") else { throw BackendError.invalidURL }
+        return try await performRequest(url: url, method: "GET")
+    }
+    
+    func submitReview(courseId: Int, studentId: Int, rating: Int, comment: String) async throws {
+        guard let url = URL(string: "\(baseURL)/reviews/") else { throw BackendError.invalidURL }
+        let body: [String: Any] = [
+            "course_id": courseId,
+            "student_id": studentId,
+            "rating": rating,
+            "comment": comment
+        ]
+        let _: String? = try await performRequest(url: url, method: "POST", body: body, allowEmptyResponse: true)
     }
 
     // --- Helper ---

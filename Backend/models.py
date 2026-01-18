@@ -23,6 +23,8 @@ class User(SQLModel, table=True):
     email: str = Field(unique=True, index=True)
     password_hash: str
     full_name: str
+    age: Optional[int] = None
+    grade: Optional[str] = None
     role: UserRole = Field(default=UserRole.STUDENT)
     created_at: datetime = Field(default_factory=datetime.utcnow)
     
@@ -31,6 +33,25 @@ class User(SQLModel, table=True):
     provider_profile: Optional["Provider"] = Relationship(back_populates="user")
     enrollments: List["Enrollment"] = Relationship(back_populates="student")
     assessment_results: List["AssessmentResult"] = Relationship(back_populates="user")
+
+# --- API Schemas (Read/Write) ---
+class UserRead(SQLModel):
+    id: int
+    email: str
+    full_name: str
+    age: Optional[int]
+    grade: Optional[str]
+    role: UserRole
+    created_at: datetime
+
+class UserUpdate(SQLModel):
+    full_name: Optional[str] = None
+    age: Optional[int] = None
+    grade: Optional[str] = None
+
+class LoginResponse(BaseModel):
+    user: UserRead
+    has_assessment: bool
 
 # --- Subscription (The "One Subscription" Model) ---
 class Subscription(SQLModel, table=True):
@@ -49,6 +70,8 @@ class Provider(SQLModel, table=True):
     type: UserRole # Tutor or School
     bio_short: str
     location_city: Optional[str] = None # For offline filtering
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     rating: float = 0.0
     
     user: User = Relationship(back_populates="provider_profile")

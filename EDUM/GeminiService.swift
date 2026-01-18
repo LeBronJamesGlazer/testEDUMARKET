@@ -31,17 +31,17 @@ enum GeminiError: Error, LocalizedError {
 }
 
 class GeminiService {
-    private let apiKey = "AIzaSyCyhgshHuHUH_L2hiEGFYXIHdHcIobxxgg"
+    private let apiKey = "AIzaSyAXLvHto0iSunxJ8pOhYRt0L9Cwgvg5VLE"
     // Switch to the newest 2.5 Flash model (fresh quota bucket)
     private let baseURLString = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
     
-    func generateEntranceTest(for courses: [String], difficulty: String) async throws -> [Question] {
+    func generateEntranceTest(for courses: [String], difficulty: String, age: Int?, grade: String?) async throws -> [Question] {
         let maxRetries = 3
         var currentRetry = 0
         
         while currentRetry <= maxRetries {
             do {
-                return try await performRequest(for: courses, difficulty: difficulty)
+                return try await performRequest(for: courses, difficulty: difficulty, age: age, grade: grade)
             } catch GeminiError.rateLimitExceeded {
                 if currentRetry == maxRetries {
                     print("Max retries reached. Using fallback.")
@@ -61,27 +61,32 @@ class GeminiService {
         return generateFallbackTest(for: courses)
     }
     
-    private func performRequest(for courses: [String], difficulty: String) async throws -> [Question] {
+    private func performRequest(for courses: [String], difficulty: String, age: Int?, grade: String?) async throws -> [Question] {
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: "\(baseURLString)?key=\(cleanKey)") else {
             throw GeminiError.invalidURL
         }
         
-        // Dynamic prompt based on difficulty
+        // Dynamic prompt based on difficulty and demographics
         let difficultyInstruction: String
         switch difficulty {
         case "Advanced":
             difficultyInstruction = "VERY HARD. Complex problems requiring deep understanding."
         case "Intermediate":
-            difficultyInstruction = "Standard college-level questions."
+            difficultyInstruction = "Standard level questions."
         default:
             difficultyInstruction = "Basic introductory questions. Simple definitions."
         }
+        
+        var userContext = ""
+        if let age = age { userContext += "Age: \(age). " }
+        if let grade = grade { userContext += "Grade: \(grade). " }
         
         // Minimal prompt to save tokens and reduce latency
         let prompt = """
         JSON API. 3 multiple-choice questions for: \(courses.joined(separator: ", ")).
         Level: \(difficulty). \(difficultyInstruction)
+        \(userContext)
         Format: [{"question": "...", "options": ["A", "B", "C", "D"], "correctAnswerIndex": 0}]
         No markdown.
         """

@@ -3,6 +3,7 @@ import SwiftUI
 
 enum OnboardingStep {
     case login
+    case demographics
     case classSelection
     case difficultySelection
     case levelCheck
@@ -16,6 +17,8 @@ final class OnboardingViewModel: ObservableObject {
     // Login
     @Published var emailOrPhone: String = ""
     @Published var password: String = ""
+    @Published var age: String = ""
+    @Published var grade: String = "" // "1"..."12", "University", "Other"
     @Published var isLoggingIn: Bool = false
     @Published var loginError: String? = nil
     @Published var isSignUp: Bool = true // Toggle between Sign Up and Login
@@ -41,8 +44,8 @@ final class OnboardingViewModel: ObservableObject {
     private let backend = BackendService.shared
     
     var isLoginValid: Bool {
-        !emailOrPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-        !password.isEmpty
+        return !emailOrPhone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+               !password.isEmpty
     }
     
     func login() async {
@@ -55,10 +58,13 @@ final class OnboardingViewModel: ObservableObject {
         do {
             let response: LoginResponse
             if isSignUp {
+                // For sign up, we just create the account first. Demographics come next.
                 response = try await backend.registerUser(
                     email: trimmedEmail, 
                     fullName: trimmedEmail.components(separatedBy: "@").first ?? "Student", 
-                    password: password
+                    password: password,
+                    age: nil,
+                    grade: nil
                 )
             } else {
                 response = try await backend.loginUser(
@@ -68,7 +74,10 @@ final class OnboardingViewModel: ObservableObject {
             }
             currentUser = response.user
             
-            if response.has_assessment {
+            // Check if demographics needed
+            if (currentUser?.age == nil || currentUser?.grade == nil) {
+                step = .demographics
+            } else if response.has_assessment {
                 step = .done
             } else {
                 step = .classSelection
@@ -78,6 +87,20 @@ final class OnboardingViewModel: ObservableObject {
         }
         
         isLoggingIn = false
+    }
+    
+    func submitDemographics() async {
+        guard let userId = currentUser?.id else { return }
+        // Simple validation
+        if age.isEmpty || grade.isEmpty { return }
+        
+        do {
+            let updatedUser = try await backend.updateUser(id: userId, age: Int(age), grade: grade)
+            currentUser = updatedUser
+            step = .classSelection
+        } catch {
+            loginError = "Update failed: \(error.localizedDescription)"
+        }
     }
     
     func toggleClass(_ name: String) {
@@ -109,7 +132,12 @@ final class OnboardingViewModel: ObservableObject {
         userScore = 0
         
         do {
-            generatedQuestions = try await geminiService.generateEntranceTest(for: Array(selectedClasses), difficulty: selectedDifficulty)
+            generatedQuestions = try await geminiService.generateEntranceTest(
+                for: Array(selectedClasses), 
+                difficulty: selectedDifficulty,
+                age: Int(age),
+                grade: grade
+            )
         } catch {
             print("Error fetching entrance test: \(error)")
             // Show the actual error description for debugging
@@ -150,6 +178,13 @@ final class OnboardingViewModel: ObservableObject {
     
     func skipTest() {
         step = .done
+    }
+    
+    func logout() {
+        currentUser = nil
+        step = .login
+        emailOrPhone = ""
+        password = ""
     }
 }
 

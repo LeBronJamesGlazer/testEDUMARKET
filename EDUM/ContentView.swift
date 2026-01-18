@@ -12,7 +12,11 @@ struct ContentView: View {
     
     var body: some View {
         if onboardingModel.step == .done {
-            MainTabView(userId: onboardingModel.currentUser?.id ?? 0)
+            MainTabView(
+                userId: onboardingModel.currentUser?.id ?? 0,
+                user: onboardingModel.currentUser!,
+                onLogout: onboardingModel.logout
+            )
         } else {
             OnboardingContainerView(model: onboardingModel)
         }
@@ -21,6 +25,8 @@ struct ContentView: View {
 
 struct MainTabView: View {
     let userId: Int
+    let user: User
+    let onLogout: () -> Void
     
     var body: some View {
         TabView {
@@ -29,12 +35,12 @@ struct MainTabView: View {
                     Label("Marketplace", systemImage: "building.columns")
                 }
             
-            Text("My Learning (Coming Soon)")
+            MyLearningView(userId: userId)
                 .tabItem {
                     Label("My Learning", systemImage: "book.fill")
                 }
             
-            Text("Profile (Coming Soon)")
+            ProfileView(user: user, onLogout: onLogout)
                 .tabItem {
                     Label("Profile", systemImage: "person.crop.circle")
                 }

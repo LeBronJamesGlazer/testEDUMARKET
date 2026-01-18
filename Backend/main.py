@@ -5,7 +5,8 @@ from typing import Optional
 from database import db_manager
 from models import (
     User, UserRole, Subject, AssessmentResult, ExamSession, 
-    Provider, Course, Enrollment, Subscription, Review, ProviderMetadata
+    Provider, Course, Enrollment, Subscription, Review, ProviderMetadata,
+    UserRead, LoginResponse, UserUpdate # Import new schemas
 )
 import uvicorn
 from datetime import datetime, timedelta
@@ -17,8 +18,12 @@ class LoginRequest(BaseModel):
     password: str
 
 class LoginResponse(BaseModel):
-    user: User
+    user: UserRead
     has_assessment: bool
+
+class StudentCourseResponse(BaseModel):
+    enrollment_id: int
+    course: Course
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -75,7 +80,6 @@ def login(request: LoginRequest, session: Session = Depends(get_session)):
         
     if user.password_hash != request.password:
         print(f"Password mismatch for user: '{request.email}'")
-        # print(f"DB Hash: '{user.password_hash}', Request: '{request.password}'")
         raise HTTPException(status_code=401, detail="Invalid email or password")
         
     # Check if user has completed assessment
@@ -83,6 +87,8 @@ def login(request: LoginRequest, session: Session = Depends(get_session)):
     has_assessment = (assessment is not None)
     
     print("Login successful")
+    # Convert DB User to UserRead manually if needed, or let Pydantic handle it
+    # Pydantic v2 usually handles it if field names match.
     return LoginResponse(user=user, has_assessment=has_assessment)
 
 @app.post("/users/", response_model=LoginResponse)
@@ -114,6 +120,21 @@ def get_user(user_id: int, session: Session = Depends(get_session)):
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     return user
+
+@app.patch("/users/{user_id}", response_model=User)
+def update_user(user_id: int, user_update: UserUpdate, session: Session = Depends(get_session)):
+    db_user = session.get(User, user_id)
+    if not db_user:
+        raise HTTPException(status_code=404, detail="User not found")
+        
+    user_data = user_update.model_dump(exclude_unset=True)
+    for key, value in user_data.items():
+        setattr(db_user, key, value)
+        
+    session.add(db_user)
+    session.commit()
+    session.refresh(db_user)
+    return db_user
 
 # --- Providers (Tutors/Schools) ---
 
@@ -215,6 +236,20 @@ def drop_course(enrollment_id: int, session: Session = Depends(get_session)):
     session.add(enrollment)
     session.commit()
     return {"status": "Course dropped"}
+
+@app.get("/users/{user_id}/enrollments", response_model=list[StudentCourseResponse])
+def get_student_enrollments(user_id: int, session: Session = Depends(get_session)):
+    """Fetches active enrollments for a student."""
+    statement = select(Enrollment, Course).join(Course).where(
+        Enrollment.student_id == user_id,
+        Enrollment.status == "Active"
+    )
+    results = session.exec(statement).all()
+    
+    output = []
+    for enrollment, course in results:
+        output.append(StudentCourseResponse(enrollment_id=enrollment.id, course=course))
+    return output
 
 
 # ==========================
