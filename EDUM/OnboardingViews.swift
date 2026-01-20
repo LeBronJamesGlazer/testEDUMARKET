@@ -1,37 +1,48 @@
 import SwiftUI
 import UIKit
 
+// MARK: - Onboarding Container
+
 struct OnboardingContainerView: View {
     @ObservedObject var model: OnboardingViewModel
-    
+    @State private var showCompletion = false
+
     var body: some View {
         ZStack {
             Color(UIColor.systemGroupedBackground)
                 .ignoresSafeArea()
-            
-            Group {
+
+            ZStack {
                 switch model.step {
                 case .login:
                     LoginView(model: model)
-                        .transition(.move(edge: .leading))
                 case .demographics:
                     DemographicsView(model: model)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
                 case .classSelection:
                     ClassSelectionView(model: model)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
                 case .difficultySelection:
                     DifficultySelectionView(model: model)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
                 case .levelCheck:
                     LevelCheckView(model: model)
-                        .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+                case .completion:
+                    OnboardingCompleteView(
+                        selectedClasses: Array(model.selectedClasses),
+                        score: model.userScore,
+                        totalQuestions: model.generatedQuestions.count,
+                        onFinish: {
+                                    model.step = .done
+                                }
+                    )
                 case .done:
-                    OnboardingCompleteView(selectedClasses: Array(model.selectedClasses), score: model.userScore, totalQuestions: model.generatedQuestions.count)
-                        .transition(.move(edge: .trailing))
+                    EmptyView()
                 }
             }
-            .animation(.spring(response: 0.6, dampingFraction: 0.8), value: model.step)
+        }
+        .onChange(of: model.step) { _, newStep in
+            if newStep == .done {
+                print("🧭 [Container] PRESENTING COMPLETION SCREEN")
+                showCompletion = true
+            }
         }
     }
 }
@@ -200,135 +211,181 @@ struct DemographicsView: View {
 }
 
 // MARK: - Class Selection View
+
 struct ClassSelectionView: View {
     @ObservedObject var model: OnboardingViewModel
-    
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 16),
+        GridItem(.flexible(), spacing: 16)
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Interests")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-                .padding(.horizontal)
-                .padding(.top, 20)
+        VStack(alignment: .leading, spacing: 16) {
             
-            Text("Select the subjects you want to master.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal)
+            // Header
+            VStack(alignment: .leading, spacing: 8) {
+                ProgressView(value: 0.33)
+                    .tint(.accentColor)
+                
+                Text("Interests")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                
+                Text("Select the subjects you want to master.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal)
+            .padding(.top, 16)
             
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 16)], spacing: 16) {
-                    ForEach(model.availableClasses, id: \.self) { className in
-                        ClassChipItem(
-                            className: className,
-                            isSelected: model.selectedClasses.contains(className)
-                        ) {
-                            model.toggleClass(className)
+            // Grid
+            ScrollViewReader{_ in 
+                ScrollView {
+                    LazyVGrid(columns: columns, spacing: 16) {
+                        ForEach(model.availableClasses, id: \.self) { className in
+                            ClassCardItem(
+                                className: className,
+                                isSelected: model.selectedClasses.contains(className)
+                            ) {
+                                haptic()
+                                model.toggleClass(className)
+                            }
                         }
                     }
-                }
-                .padding()
-            }
-            
-            VStack(spacing: 12) {
-                Button {
-                    model.proceedFromClassSelection()
-                } label: {
-                    Text("Continue")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(model.selectedClasses.isEmpty ? Color.gray.opacity(0.3) : Color.accentColor)
-                        .foregroundStyle(.white)
-                        .cornerRadius(14)
-                }
-                .disabled(model.selectedClasses.isEmpty)
-                
-                if !model.selectedClasses.isEmpty {
-                    Text("\(model.selectedClasses.count) selected")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    .padding()
                 }
             }
-            .padding()
-            .background(Color(UIColor.systemGroupedBackground))
         }
+        .safeAreaInset(edge: .bottom) {
+            bottomBar
+        }
+    }
+
+    // Bottom Bar
+    private var bottomBar: some View {
+        VStack(spacing: 12) {
+            Button {
+                model.proceedFromClassSelection()
+            } label: {
+                Text("Continue")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(
+                        model.selectedClasses.isEmpty
+                        ? Color.gray.opacity(0.3)
+                        : Color.accentColor
+                    )
+                    .foregroundStyle(.white)
+                    .cornerRadius(16)
+            }
+            .disabled(model.selectedClasses.isEmpty)
+
+            Text("\(model.selectedClasses.count) selected")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding()
+        .background(.ultraThinMaterial)
+    }
+
+    private func haptic() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 }
 
-private struct ClassChipItem: View {
+// MARK: - Class Card Item
+
+private struct ClassCardItem: View {
     let className: String
     let isSelected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(className)
-                .font(.subheadline)
-                .fontWeight(.medium)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
-                .background(isSelected ? Color.accentColor : Color(UIColor.secondarySystemGroupedBackground))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .cornerRadius(12)
-                .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
+            VStack(spacing: 12) {
+                Image(systemName: iconName)
+                    .font(.title2)
+                    .foregroundStyle(isSelected ? .white : .accentColor)
+
+                Text(className)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(isSelected ? .white : .primary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 96)
+            .padding()
+            .background(
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(isSelected
+                          ? Color.accentColor
+                          : Color(UIColor.secondarySystemGroupedBackground))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
+            .animation(.easeInOut(duration: 0.2), value: isSelected)
         }
         .buttonStyle(.plain)
+    }
+
+    private var iconName: String {
+        switch className.lowercased() {
+        case "math": return "function"
+        case "physics": return "atom"
+        case "biology": return "leaf"
+        case "chemistry": return "flask"
+        case "programming": return "chevron.left.slash.chevron.right"
+        case "history": return "clock"
+        default: return "book"
+        }
     }
 }
 
 // MARK: - Difficulty Selection View
+
 struct DifficultySelectionView: View {
     @ObservedObject var model: OnboardingViewModel
     @State private var selectedLevel: String? = nil
-    let levels = ["Beginner", "Intermediate", "Advanced"]
-    
+
+    private let levels = ["Beginner", "Intermediate", "Advanced"]
+
     var body: some View {
         VStack(spacing: 24) {
-            Spacer()
-            
-            Text("Select Difficulty")
-                .font(.largeTitle)
-                .fontWeight(.bold)
-            
-            Text("Choose the level that best fits your current knowledge.")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-            
+
+            VStack(spacing: 8) {
+                ProgressView(value: 0.66)
+                    .tint(.accentColor)
+
+                Text("Select Difficulty")
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+
+                Text("Choose the level that best fits your knowledge.")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top)
+
             VStack(spacing: 16) {
                 ForEach(levels, id: \.self) { level in
-                    Button {
+                    DifficultyCard(
+                        level: level,
+                        isSelected: selectedLevel == level
+                    ) {
+                        haptic()
                         selectedLevel = level
-                    } label: {
-                        HStack {
-                            Text(level)
-                                .font(.headline)
-                                .fontWeight(.medium)
-                            Spacer()
-                            if selectedLevel == level {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .padding()
-                        .background(Color(UIColor.secondarySystemGroupedBackground))
-                        .cornerRadius(12)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(selectedLevel == level ? Color.accentColor : Color.clear, lineWidth: 2)
-                        )
-                        .shadow(color: Color.black.opacity(0.05), radius: 2, x: 0, y: 1)
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding()
-            
+
             Spacer()
-            
+
             Button {
                 if let level = selectedLevel {
                     model.proceedFromDifficultySelection(level: level)
@@ -338,15 +395,68 @@ struct DifficultySelectionView: View {
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                     .padding()
-                    .background(selectedLevel != nil ? Color.accentColor : Color.gray.opacity(0.3))
+                    .background(
+                        selectedLevel == nil
+                        ? Color.gray.opacity(0.3)
+                        : Color.accentColor
+                    )
                     .foregroundStyle(.white)
-                    .cornerRadius(14)
+                    .cornerRadius(16)
             }
             .disabled(selectedLevel == nil)
             .padding(.horizontal)
             .padding(.bottom)
         }
         .padding()
+    }
+
+    private func haptic() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
+// MARK: - Difficulty Card
+
+private struct DifficultyCard: View {
+    let level: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Text(level)
+                    .font(.title3)
+                    .fontWeight(.bold)
+
+                Text(description)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding()
+            .background(
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(isSelected
+                          ? Color.accentColor.opacity(0.15)
+                          : Color(UIColor.secondarySystemGroupedBackground))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18)
+                    .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+            )
+            .animation(.easeInOut(duration: 0.2), value: isSelected)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var description: String {
+        switch level {
+        case "Beginner": return "New to the subject"
+        case "Intermediate": return "Know the basics"
+        case "Advanced": return "Deep understanding"
+        default: return ""
+        }
     }
 }
 
@@ -488,77 +598,91 @@ struct OnboardingCompleteView: View {
     let selectedClasses: [String]
     let score: Int
     let totalQuestions: Int
-    
+    let onFinish: () -> Void
+
+    @State private var animate = false
+
     var body: some View {
         VStack(spacing: 30) {
             Spacer()
-            
+
             ZStack {
                 Circle()
                     .fill(Color.green.opacity(0.1))
                     .frame(width: 120, height: 120)
+                    .scaleEffect(animate ? 1 : 0.6)
+
                 Image(systemName: "checkmark")
                     .font(.system(size: 50, weight: .bold))
                     .foregroundStyle(.green)
+                    .scaleEffect(animate ? 1 : 0.6)
             }
-            .scaleEffect(1.0)
-            .animation(.spring(dampingFraction: 0.5).delay(0.2), value: true)
-            
+            .onAppear {
+                withAnimation(.spring(dampingFraction: 0.5)) {
+                    animate = true
+                }
+            }
+
             VStack(spacing: 12) {
                 Text("You're all set!")
                     .font(.largeTitle)
                     .fontWeight(.bold)
-                
+
                 if totalQuestions > 0 {
                     Text("Level Assessment: \(score)/\(totalQuestions)")
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
             }
-            
-                if !selectedClasses.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Your Subjects:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textCase(.uppercase)
-                        
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
-                            ForEach(selectedClasses, id: \.self) { item in
-                                Text(item)
-                                    .font(.subheadline)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Color.accentColor.opacity(0.1))
-                                    .foregroundStyle(Color.accentColor)
-                                    .cornerRadius(8)
-                            }
+
+            if !selectedClasses.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Your Subjects")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textCase(.uppercase)
+
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 100), spacing: 8)],
+                        spacing: 8
+                    ) {
+                        ForEach(selectedClasses, id: \.self) { item in
+                            Text(item)
+                                .font(.subheadline)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.accentColor.opacity(0.1))
+                                .foregroundStyle(Color.accentColor)
+                                .cornerRadius(8)
                         }
                     }
-                    .padding()
-                    .background(Color(UIColor.secondarySystemGroupedBackground))
-                    .cornerRadius(16)
-                    .padding(.horizontal)
                 }
-                
-                Spacer()
-                
-                Button {
-                    // Final action (e.g., dismiss onboarding)
-                } label: {
-                    Text("Start Learning")
-                        .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(Color.accentColor)
-                        .foregroundStyle(.white)
-                        .cornerRadius(14)
-                }
+                .padding()
+                .background(Color(UIColor.secondarySystemGroupedBackground))
+                .cornerRadius(16)
                 .padding(.horizontal)
-                .padding(.bottom)
             }
+
+            Spacer()
+
+            Button {
+                // TODO: перейти в MainTabView
+                onFinish()
+            } label: {
+                Text("Start Learning")
+                    .fontWeight(.semibold)
+                    .frame(maxWidth: .infinity)
+                    .padding()
+                    .background(Color.accentColor)
+                    .foregroundStyle(.white)
+                    .cornerRadius(14)
+            }
+            .padding(.horizontal)
+            .padding(.bottom)
         }
     }
+}
+
     
     #Preview {
         OnboardingContainerView(model: OnboardingViewModel())

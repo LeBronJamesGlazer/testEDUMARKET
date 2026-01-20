@@ -15,11 +15,20 @@ struct ContentView: View {
             MainTabView(
                 userId: onboardingModel.currentUser?.id ?? 0,
                 user: onboardingModel.currentUser!,
-                onLogout: onboardingModel.logout
-            )
+                onLogout: onboardingModel.logout)
         } else {
             OnboardingContainerView(model: onboardingModel)
         }
+
+//        if onboardingModel.step == .done {
+//            MainTabView(
+//                userId: onboardingModel.currentUser?.id ?? 0,
+//                user: onboardingModel.currentUser!,
+//                onLogout: onboardingModel.logout
+//            )
+//        } else {
+//            OnboardingContainerView(model: onboardingModel)
+//        }
     }
 }
 

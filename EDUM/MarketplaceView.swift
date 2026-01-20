@@ -237,3 +237,7 @@ struct Badge: View {
             .clipShape(Capsule())
     }
 }
+
+#Preview {
+    MarketplaceView(currentUserId: 1)
+}

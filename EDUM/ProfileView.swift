@@ -51,3 +51,18 @@ struct ProfileView: View {
         }
     }
 }
+
+#Preview {
+    let makeView: () -> ProfileView = {
+        let mockUser = User(
+            id: 1,
+            email: "jane@example.com",
+            full_name: "Jane Doe",
+            age: 12,
+            grade: "12",
+            role: "11"
+        )
+        return ProfileView(user: mockUser, onLogout: {})
+    }
+    makeView()
+}

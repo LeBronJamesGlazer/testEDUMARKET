@@ -80,3 +80,6 @@ struct MyLearningView: View {
         }
     }
 }
+#Preview {
+    MyLearningView(userId: 1)
+}

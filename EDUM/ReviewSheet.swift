@@ -76,3 +76,13 @@ struct ReviewSheet: View {
         }
     }
 }
+#Preview {
+    ReviewSheet(
+        providerId: 1,
+        userId: 1,
+        onReviewSubmitted: {
+            print("Mock submit")
+        }
+    )
+}
+

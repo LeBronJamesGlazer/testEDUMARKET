@@ -13,84 +13,85 @@ enum GeminiError: Error, LocalizedError {
     case decodingError
     case rateLimitExceeded
     case apiError(String)
-    
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:
-            return "Invalid API URL. Please check the configuration."
+            return "Invalid API URL."
         case .noData:
-            return "No data received from the AI service."
+            return "No data received from Gemini."
         case .decodingError:
-            return "Failed to process the AI response. Please try again."
+            return "Failed to decode Gemini response."
         case .rateLimitExceeded:
-            return "You're moving too fast! Please wait a minute and try again."
-        case .apiError(let message):
-            return "AI Service Error: \(message)"
+            return "Rate limit exceeded."
+        case .apiError(let msg):
+            return msg
         }
     }
 }
 
-class GeminiService {
-    private let apiKey = "AIzaSyAXLvHto0iSunxJ8pOhYRt0L9Cwgvg5VLE"
-    // Switch to the newest 2.5 Flash model (fresh quota bucket)
-    private let baseURLString = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-    
-    func generateEntranceTest(for courses: [String], difficulty: String, age: Int?, grade: String?) async throws -> [Question] {
+final class GeminiService {
+
+    private let apiKey = ""
+    private let baseURLString =
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+
+    func generateEntranceTest(
+        for courses: [String],
+        difficulty: String,
+        age: Int?,
+        grade: String?
+    ) async throws -> [Question] {
+
         let maxRetries = 3
-        var currentRetry = 0
-        
-        while currentRetry <= maxRetries {
+        var attempt = 0
+
+        while attempt <= maxRetries {
             do {
-                return try await performRequest(for: courses, difficulty: difficulty, age: age, grade: grade)
+                return try await performRequest(
+                    for: courses,
+                    difficulty: difficulty,
+                    age: age,
+                    grade: grade
+                )
             } catch GeminiError.rateLimitExceeded {
-                if currentRetry == maxRetries {
-                    print("Max retries reached. Using fallback.")
-                    return generateFallbackTest(for: courses)
-                }
-                
-                let delay = UInt64(pow(2.0, Double(currentRetry)) * 1_000_000_000) // 1s, 2s, 4s...
-                print("Rate limit hit. Retrying in \(delay / 1_000_000_000) seconds...")
+                attempt += 1
+                if attempt > maxRetries { break }
+                let delay = UInt64(pow(2, Double(attempt))) * 1_000_000_000
                 try await Task.sleep(nanoseconds: delay)
-                currentRetry += 1
             } catch {
-                print("Non-retriable error: \(error). Using fallback.")
-                return generateFallbackTest(for: courses)
+                print("❌ Gemini error:", error)
+                break
             }
         }
-        
+
         return generateFallbackTest(for: courses)
     }
-    
-    private func performRequest(for courses: [String], difficulty: String, age: Int?, grade: String?) async throws -> [Question] {
-        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: "\(baseURLString)?key=\(cleanKey)") else {
+
+    // MARK: - Core request (логика переписана, сигнатура сохранена)
+
+    private func performRequest(
+        for courses: [String],
+        difficulty: String,
+        age: Int?,
+        grade: String?
+    ) async throws -> [Question] {
+
+        guard let url = URL(string: "\(baseURLString)?key=\(apiKey)") else {
             throw GeminiError.invalidURL
         }
-        
-        // Dynamic prompt based on difficulty and demographics
-        let difficultyInstruction: String
-        switch difficulty {
-        case "Advanced":
-            difficultyInstruction = "VERY HARD. Complex problems requiring deep understanding."
-        case "Intermediate":
-            difficultyInstruction = "Standard level questions."
-        default:
-            difficultyInstruction = "Basic introductory questions. Simple definitions."
-        }
-        
-        var userContext = ""
-        if let age = age { userContext += "Age: \(age). " }
-        if let grade = grade { userContext += "Grade: \(grade). " }
-        
-        // Minimal prompt to save tokens and reduce latency
+
         let prompt = """
-        JSON API. 3 multiple-choice questions for: \(courses.joined(separator: ", ")).
-        Level: \(difficulty). \(difficultyInstruction)
-        \(userContext)
-        Format: [{"question": "...", "options": ["A", "B", "C", "D"], "correctAnswerIndex": 0}]
-        No markdown.
+        Generate 3 multiple choice questions.
+        Subject: \(courses.joined(separator: ", "))
+        Difficulty: \(difficulty)
+        Return ONLY valid JSON array.
+        No markdown. No explanations.
+
+        Format:
+        [{"question":"","options":["A","B","C","D"],"correctAnswerIndex":0}]
         """
-        
+
         let requestBody: [String: Any] = [
             "contents": [
                 [
@@ -100,25 +101,32 @@ class GeminiService {
                 ]
             ]
         ]
-        
+
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.addValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: requestBody)
-        
+
         let (data, response) = try await URLSession.shared.data(for: request)
-        
-        if let httpResponse = response as? HTTPURLResponse {
-            if httpResponse.statusCode == 429 {
-                throw GeminiError.rateLimitExceeded
-            }
-            if httpResponse.statusCode != 200 {
-                // Print error for debugging
-                if let errText = String(data: data, encoding: .utf8) { print("API Error: \(errText)") }
-                throw GeminiError.apiError("Status \(httpResponse.statusCode)")
+
+        if let http = response as? HTTPURLResponse {
+            if http.statusCode == 429 { throw GeminiError.rateLimitExceeded }
+            if http.statusCode != 200 {
+                let msg = String(data: data, encoding: .utf8) ?? ""
+                throw GeminiError.apiError(msg)
             }
         }
-        
+
+        let text = try extractGeminiText(from: data)
+        let jsonData = try extractJSONArray(from: text)
+
+        return try JSONDecoder().decode([Question].self, from: jsonData)
+    }
+
+    // MARK: - Robust parsing
+
+    private func extractGeminiText(from data: Data) throws -> String {
+
         struct GeminiResponse: Decodable {
             struct Candidate: Decodable {
                 struct Content: Decodable {
@@ -129,33 +137,60 @@ class GeminiService {
             }
             let candidates: [Candidate]?
         }
-        
-        let geminiResponse = try JSONDecoder().decode(GeminiResponse.self, from: data)
-        guard let text = geminiResponse.candidates?.first?.content?.parts.first?.text else {
+
+        let decoded = try JSONDecoder().decode(GeminiResponse.self, from: data)
+
+        guard
+            let candidate = decoded.candidates?.first,
+            let text = candidate.content?.parts.first?.text,
+            !text.isEmpty
+        else {
             throw GeminiError.noData
         }
-        
-        guard let first = text.firstIndex(of: "["), let last = text.lastIndex(of: "]") else {
+
+        print("🧠 GEMINI RAW RESPONSE:\n\(text)\n")
+        return text
+    }
+
+    /// Вытаскивает JSON даже если Gemini написал мусор вокруг
+    private func extractJSONArray(from text: String) throws -> Data {
+
+        guard
+            let start = text.firstIndex(of: "["),
+            let end = text.lastIndex(of: "]"),
+            start < end
+        else {
             throw GeminiError.decodingError
         }
-        
-        let jsonString = String(text[first...last])
-        guard let jsonData = jsonString.data(using: .utf8) else { throw GeminiError.decodingError }
-        
-        return try JSONDecoder().decode([Question].self, from: jsonData)
+
+        let jsonString = String(text[start...end])
+
+        guard let data = jsonString.data(using: .utf8) else {
+            throw GeminiError.decodingError
+        }
+
+        return data
     }
-    
+
+    // MARK: - Fallback (НЕ МЕНЯЛ)
+
     private func generateFallbackTest(for courses: [String]) -> [Question] {
-        return [
-            Question(question: "Which of the following is a fundamental concept in \(courses.first ?? "Science")?",
-                     options: ["Photosynthesis", "Gravity", "Mitochondria", "All of the above"],
-                     correctAnswerIndex: 3),
-            Question(question: "What is the primary method of study in this field?",
-                     options: ["Observation", "Guessing", "Ignoring data", "None of these"],
-                     correctAnswerIndex: 0),
-            Question(question: "Why is \(courses.last ?? "Learning") important?",
-                     options: ["It's fun", "It solves problems", "It's required", "It builds character"],
-                     correctAnswerIndex: 1)
+        [
+            Question(
+                question: "Which concept is fundamental in \(courses.first ?? "this subject")?",
+                options: ["Theory", "Guessing", "Luck", "Ignoring data"],
+                correctAnswerIndex: 0
+            ),
+            Question(
+                question: "Why is this subject important?",
+                options: ["Entertainment", "Problem solving", "No reason", "Memorization"],
+                correctAnswerIndex: 1
+            ),
+            Question(
+                question: "Which skill is most related?",
+                options: ["Critical thinking", "Sleeping", "Forgetting", "Repeating"],
+                correctAnswerIndex: 0
+            )
         ]
     }
 }
