@@ -1,6 +1,17 @@
+# Web Framework
 fastapi
-uvicorn
+uvicorn[standard]
+
+# Database
 sqlmodel
 psycopg2-binary
 pymongo
+
+# Authentication & Security
+passlib[bcrypt]>=1.7.4
+bcrypt>=4.0.0,<4.1.0  # 4.1+ has passlib compatibility issues
+python-jose[cryptography]
+
+# Configuration
 python-dotenv
+pydantic-settings
